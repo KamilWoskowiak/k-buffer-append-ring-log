@@ -1,0 +1,49 @@
+Checks: "-*,boost-*,bugprone-*,clang-analyzer-*,concurrency-*,cppcoreguidelines-*,modernize-*,performance-*,portability-*,readability-*,-readability-identifier-length,-bugprone-easily-swappable-parameters"
+HeaderFilterRegex: '.*'
+ExcludeHeaderFilterRegex: '(.*/include/koala/config.h|.*/_deps)'
+
+WarningsAsErrors: >
+  readability-identifier-naming
+
+CheckOptions:
+  # MACROS -> MACROS
+  - { key: readability-identifier-naming.MacroDefinitionCase, value: UPPER_CASE }
+
+  # constexpr variables like macros
+  - { key: readability-identifier-naming.ConstexprVariableCase,       value: UPPER_CASE }
+  - { key: readability-identifier-naming.GlobalConstexprVariableCase, value: UPPER_CASE }
+
+  # enum enumerators (enum + enum class)
+  - { key: readability-identifier-naming.EnumConstantCase,       value: UPPER_CASE }
+  - { key: readability-identifier-naming.ScopedEnumConstantCase, value: UPPER_CASE }
+
+  # Template params: single-letter uppercase (T, U, N, ...)
+  # (Case=UPPER_CASE ensures it's uppercase; AllowedRegexp forces 1 char.)
+  - { key: readability-identifier-naming.TemplateParameterCase,         value: UPPER_CASE }
+  - { key: readability-identifier-naming.TypeTemplateParameterCase,     value: UPPER_CASE }
+  - { key: readability-identifier-naming.ValueTemplateParameterCase,    value: UPPER_CASE }
+  - { key: readability-identifier-naming.TemplateTemplateParameterCase, value: UPPER_CASE }
+
+  - { key: readability-identifier-naming.TemplateParameterAllowedRegexp,         value: '^[A-Z]$' }
+  - { key: readability-identifier-naming.TypeTemplateParameterAllowedRegexp,     value: '^[A-Z]$' }
+  - { key: readability-identifier-naming.ValueTemplateParameterAllowedRegexp,    value: '^[A-Z]$' }
+  - { key: readability-identifier-naming.TemplateTemplateParameterAllowedRegexp, value: '^[A-Z]$' }
+
+  # everything_else -> everything_else
+  - { key: readability-identifier-naming.NamespaceCase,      value: lower_case }
+  - { key: readability-identifier-naming.FunctionCase,       value: lower_case }
+  - { key: readability-identifier-naming.MethodCase,         value: lower_case }
+  - { key: readability-identifier-naming.VariableCase,       value: lower_case }
+  - { key: readability-identifier-naming.LocalVariableCase,  value: lower_case }
+  - { key: readability-identifier-naming.GlobalVariableCase, value: lower_case }
+  - { key: readability-identifier-naming.ParameterCase,      value: lower_case }
+
+  # member_var_
+  - { key: readability-identifier-naming.MemberCase,   value: lower_case }
+  - { key: readability-identifier-naming.MemberSuffix, value: "_" }
+
+  # Types (per your update)
+  - { key: readability-identifier-naming.ClassCase,  value: lower_case }
+  - { key: readability-identifier-naming.StructCase, value: lower_case }
+  - { key: readability-identifier-naming.EnumCase,   value: lower_case }
+  - { key: readability-identifier-naming.UnionCase,  value: lower_case }

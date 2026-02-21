@@ -1,0 +1,9 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+script_dir="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"
+project_dir="$(cd -- "${script_dir}/.." && pwd)"
+
+"${script_dir}/configure" Release
+cmake --build "${project_dir}/build" --parallel --target k_buffer_append_ring_log_benchmarks
+"${project_dir}/build/k_buffer_append_ring_log_benchmarks"

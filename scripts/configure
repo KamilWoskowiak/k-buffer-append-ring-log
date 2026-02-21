@@ -1,0 +1,21 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+script_dir="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"
+project_dir="$(cd -- "${script_dir}/.." && pwd)"
+
+build_type="${1:-Debug}"
+
+cmake_generator="Unix Makefiles"
+if command -v ninja >/dev/null 2>&1; then
+  cmake_generator="Ninja"
+fi
+
+cd "${project_dir}"
+
+cmake -S . -B build -G "${cmake_generator}" \
+  -DCMAKE_BUILD_TYPE="${build_type}" \
+  -DCMAKE_EXPORT_COMPILE_COMMANDS=ON \
+  -DBUILD_TESTING=ON \
+  -DK_BUFFER_APPEND_RING_LOG_ENABLE_TESTS=ON \
+  -DK_BUFFER_APPEND_RING_LOG_ENABLE_BENCHMARKS=ON
