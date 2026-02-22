@@ -1,10 +1,13 @@
+#include <algorithm>
 #include <array>
 #include <atomic>
 #include <concepts>
 #include <cstddef>
 #include <cstdint>
 #include <gsl/util>
+#include <optional>
 #include <type_traits>
+#include <utility>
 
 template <typename T>
 concept append_log_entry = std::is_object_v<T> && !std::is_const_v<T> && std::destructible<T>;
@@ -31,7 +34,7 @@ public:
   // Entry used as a filler for parts of the buffer which do not get filled in time for flushing
   using identity_type = I;
 
-  using iterator_id_type = std::uint64_t;
+  using buffer_id_type = std::uint64_t;
 
   // CAPACITY, BUFFER_COUNT, RESERVED_SLOTS must be greater than zero
   static_assert(CAPACITY > 0 && BUFFER_COUNT > 0 && RESERVED_SLOTS > 0);
@@ -43,30 +46,74 @@ public:
   static_assert(CAPACITY % RESERVED_SLOTS == 0);
 
   append_log() = default;
-  ~append_log();
 
-  append_log(const append_log&) = delete;
-  auto operator=(const append_log&) -> append_log& = delete;
+  append_log(const append_log& other) = delete;
+  auto operator=(const append_log& other) -> append_log& = delete;
 
-  append_log(append_log&&) noexcept;
-  auto operator=(append_log&&) noexcept -> append_log&;
+  append_log(append_log&& other) noexcept
+      : bm_metadata_arr_{}, bm_buffer_arr_{}, current_buffer_{other.current_buffer_.load(std::memory_order_relaxed)} {
+
+    for (std::uint64_t i = 0; i < BUFFER_COUNT; ++i) {
+      bm_metadata_arr_[i].tail_reserve_.store(other.bm_metadata_arr_[i].tail_reserve_.load(std::memory_order_relaxed),
+                                              std::memory_order_relaxed);
+      bm_metadata_arr_[i].state_.store(other.bm_metadata_arr_[i].state_.load(std::memory_order_relaxed),
+                                       std::memory_order_relaxed);
+    }
+    for (std::uint64_t i = 0; i < BUFFER_COUNT; ++i) {
+      bm_buffer_arr_[i] = std::move(other.bm_buffer_arr_[i]);
+    }
+    other.current_buffer_.store(0, std::memory_order_relaxed);
+    for (std::uint64_t i = 0; i < BUFFER_COUNT; ++i) {
+      other.bm_metadata_arr_[i].tail_reserve_.store(0, std::memory_order_relaxed);
+      other.bm_metadata_arr_[i].state_.store(buffer_iter_state::ACTIVE, std::memory_order_relaxed);
+    }
+  }
+
+  auto operator=(append_log&& other) noexcept -> append_log& {
+    if (this == &other) {
+      return *this;
+    }
+    current_buffer_.store(other.current_buffer_.load(std::memory_order_relaxed), std::memory_order_relaxed);
+    for (std::uint64_t i = 0; i < BUFFER_COUNT; ++i) {
+      bm_metadata_arr_[i].tail_reserve_.store(other.bm_metadata_arr_[i].tail_reserve_.load(std::memory_order_relaxed),
+                                              std::memory_order_relaxed);
+      bm_metadata_arr_[i].state_.store(other.bm_metadata_arr_[i].state_.load(std::memory_order_relaxed),
+                                       std::memory_order_relaxed);
+    }
+    for (std::uint64_t i = 0; i < BUFFER_COUNT; ++i) {
+      bm_buffer_arr_[i] = std::move(other.bm_buffer_arr_[i]);
+    }
+    other.current_buffer_.store(0, std::memory_order_relaxed);
+    for (std::uint64_t i = 0; i < BUFFER_COUNT; ++i) {
+      other.bm_metadata_arr_[i].tail_reserve_.store(0, std::memory_order_relaxed);
+      other.bm_metadata_arr_[i].state_.store(buffer_iter_state::ACTIVE, std::memory_order_relaxed);
+    }
+    return *this;
+  }
+
+  ~append_log() = default;
 
   [[nodiscard]]
-  auto push_back(const value_type& entry) -> std::optional<iterator_id_type> {
+  auto push_back(const value_type& entry) -> std::optional<buffer_id_type> {
     return emplace_back(entry);
   }
 
   [[nodiscard]]
-  auto push_back(value_type&& entry) -> std::optional<iterator_id_type> {
+  auto push_back(value_type&& entry) -> std::optional<buffer_id_type> {
     return emplace_back(std::move(entry));
   }
 
+  /// Insert arguments to construct value_type in the buffer in one of the k-buffers. Returns an optional buffer_id to
+  /// which buffer needs to be emptied. Gauranteed to only return this id on one thread, whom is responsible for
+  /// coordinating flushing via iterate(buffer_id, ...).
   template <typename... A>
   requires std::constructible_from<value_type, A...> && std::assignable_from<value_type&, value_type>
-  auto emplace_back(A&&... args) -> std::optional<std::uint64_t> {
+  auto emplace_back(A&&... args) -> std::optional<buffer_id_type> {
+    // TODO: Fix these static variables, need to pass in per thread ctx or something idk
     static thread_local index_type current_buffer_cached{CAPACITY + 1};
     static thread_local index_type buf_offset{0};
     static thread_local index_type inserted_slots{0};
+    index_type old_buffer_idx{CAPACITY + 1};
     bool new_buffer{false};
 
     if (current_buffer_cached != current_buffer_.load(std::memory_order_relaxed)) {
@@ -75,6 +122,7 @@ public:
       buf_offset = slot;
       inserted_slots = 0;
     } else if (inserted_slots + 1 > RESERVED_SLOTS) {
+      old_buffer_idx = current_buffer_cached;
       auto [slot, new_buffer] = fetch_new_slots();
       current_buffer_cached = current_buffer_.load(std::memory_order_relaxed);
       buf_offset = slot;
@@ -87,10 +135,15 @@ public:
     bm_buffer_arr_[current_buffer_cached][insert] = value_type(std::forward<A>(args)...);
 
     // TODO: End synch here
-    return new_buffer;
+    if (new_buffer && old_buffer_idx != CAPACITY + 1) {
+      return old_buffer_idx;
+    }
+    return std::nullopt;
   }
 
-  auto iterate(iterator_id_type id) -> ? {}
+  auto iterate(buffer_id_type id, std::uint64_t offset = 0) -> void {}
+
+  auto finish_iterating(buffer_id_type id) -> void {}
 
 private:
   static constexpr std::uint64_t CACHE_LINE_SIZE = 64;
@@ -99,8 +152,11 @@ private:
 
   using buffer_type = std::array<value_type, CAPACITY>;
 
+  enum class buffer_iter_state : uint8_t { ACTIVE, ITERATING };
+
   struct buffer_manager_metadata {
     alignas(CACHE_LINE_SIZE) std::atomic<index_type> tail_reserve_{0};
+    alignas(CACHE_LINE_SIZE) std::atomic<buffer_iter_state> state_{buffer_iter_state::ACTIVE};
   };
 
   std::array<buffer_manager_metadata, BUFFER_COUNT> bm_metadata_arr_;
